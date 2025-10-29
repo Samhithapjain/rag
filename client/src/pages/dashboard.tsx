@@ -2,57 +2,50 @@ import { Link } from "wouter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Package, Users, Truck, ArrowUpRight, ArrowDownRight, TrendingUp, BarChart3, Sparkles } from "lucide-react";
+import { Package, Users, Truck, ArrowUpRight, ArrowDownRight, TrendingUp, BarChart3, Sparkles, Loader2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 export default function Dashboard() {
+  const { data: metricsData, isLoading } = useQuery<any>({
+    queryKey: ["/api/dashboard-metrics"],
+  });
+
   const metrics = [
     {
       id: 'inventory',
       title: 'Inventory Status',
       icon: Package,
-      value: '12,453',
-      unit: 'items',
-      change: '+12.5%',
-      trend: 'up' as const,
+      value: metricsData?.inventory.value || '0',
+      unit: metricsData?.inventory.unit || 'items',
+      change: metricsData?.inventory.change || '+0%',
+      trend: (metricsData?.inventory.trend || 'neutral') as const,
       color: 'blue' as const,
       description: 'Total items in stock',
-      details: [
-        { label: 'In Stock', value: '10,234' },
-        { label: 'Low Stock', value: '1,892' },
-        { label: 'Out of Stock', value: '327' }
-      ]
+      details: metricsData?.inventory.details || []
     },
     {
       id: 'suppliers',
       title: 'Supplier Performance',
       icon: Users,
-      value: '94.2%',
-      unit: 'reliability',
-      change: '+2.3%',
-      trend: 'up' as const,
+      value: metricsData?.suppliers.value || '0',
+      unit: metricsData?.suppliers.unit || 'suppliers',
+      change: metricsData?.suppliers.change || '+0%',
+      trend: (metricsData?.suppliers.trend || 'neutral') as const,
       color: 'purple' as const,
-      description: 'Average supplier rating',
-      details: [
-        { label: 'Active Suppliers', value: '156' },
-        { label: 'On-Time Delivery', value: '94%' },
-        { label: 'Quality Score', value: '4.8/5' }
-      ]
+      description: 'Unique suppliers in data',
+      details: metricsData?.suppliers.details || []
     },
     {
       id: 'logistics',
-      title: 'Logistics Efficiency',
+      title: 'Logistics Overview',
       icon: Truck,
-      value: '87.6%',
-      unit: 'efficiency',
-      change: '-1.2%',
-      trend: 'down' as const,
+      value: metricsData?.logistics.value || '0',
+      unit: metricsData?.logistics.unit || 'routes',
+      change: metricsData?.logistics.change || '+0%',
+      trend: (metricsData?.logistics.trend || 'neutral') as const,
       color: 'emerald' as const,
-      description: 'Route optimization score',
-      details: [
-        { label: 'Active Routes', value: '342' },
-        { label: 'Avg. Delivery Time', value: '2.3 days' },
-        { label: 'Cost Savings', value: '$45K' }
-      ]
+      description: 'Delivery routes tracked',
+      details: metricsData?.logistics.details || []
     }
   ];
 
@@ -118,11 +111,18 @@ export default function Dashboard() {
       <main className="max-w-7xl mx-auto px-6 py-8">
         <div className="mb-8">
           <h2 className="text-3xl font-heading font-bold text-foreground mb-2">Dashboard Overview</h2>
-          <p className="text-muted-foreground">Real-time insights into your supply chain performance</p>
+          <p className="text-muted-foreground">
+            {isLoading ? "Loading metrics..." : metricsData ? "Insights from your uploaded supply chain data" : "Upload CSV data to see insights"}
+          </p>
         </div>
 
-        {/* Metrics Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-20">
+            <Loader2 className="w-12 h-12 animate-spin text-primary" data-testid="loader-metrics" />
+          </div>
+        ) : (
+          /* Metrics Cards */
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {metrics.map((metric) => {
             const Icon = metric.icon;
             const colors = getColorClasses(metric.color);
@@ -181,7 +181,8 @@ export default function Dashboard() {
               </Card>
             );
           })}
-        </div>
+          </div>
+        )}
 
         {/* Call to Action */}
         <div className="mt-12 bg-gradient-to-r from-primary/10 to-purple-500/10 rounded-xl p-8 border border-primary/20">

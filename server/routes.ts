@@ -133,6 +133,156 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get dashboard metrics
+  app.get("/api/dashboard-metrics", async (req, res) => {
+    try {
+      const uploads = await storage.getAllCSVUploads();
+      
+      if (!uploads.length) {
+        // Return default metrics if no data uploaded
+        return res.json({
+          inventory: {
+            value: "0",
+            unit: "items",
+            change: "+0%",
+            trend: "neutral",
+            details: [
+              { label: "No data uploaded", value: "—" }
+            ]
+          },
+          suppliers: {
+            value: "0",
+            unit: "suppliers",
+            change: "+0%",
+            trend: "neutral",
+            details: [
+              { label: "No data uploaded", value: "—" }
+            ]
+          },
+          logistics: {
+            value: "0",
+            unit: "routes",
+            change: "+0%",
+            trend: "neutral",
+            details: [
+              { label: "No data uploaded", value: "—" }
+            ]
+          }
+        });
+      }
+
+      // Use most recent upload for analysis
+      const latestUpload = uploads[0];
+      const data = latestUpload.data as any[];
+
+      // Analyze CSV data to generate metrics
+      const columns = data.length > 0 ? Object.keys(data[0]) : [];
+      
+      // Try to detect column types by common names
+      const hasProduct = columns.some(c => c.toLowerCase().includes('product') || c.toLowerCase().includes('item'));
+      const hasSupplier = columns.some(c => c.toLowerCase().includes('supplier') || c.toLowerCase().includes('vendor'));
+      const hasQuantity = columns.some(c => c.toLowerCase().includes('quantity') || c.toLowerCase().includes('stock'));
+      const hasStatus = columns.some(c => c.toLowerCase().includes('status'));
+      const hasRoute = columns.some(c => c.toLowerCase().includes('route') || c.toLowerCase().includes('delivery'));
+
+      // Calculate inventory metrics
+      let inventoryValue = data.length.toString();
+      let inventoryDetails = [
+        { label: "Total Items", value: data.length.toString() }
+      ];
+      
+      if (hasQuantity) {
+        const quantityCol = columns.find(c => c.toLowerCase().includes('quantity') || c.toLowerCase().includes('stock'));
+        if (quantityCol) {
+          const totalQty = data.reduce((sum, row) => sum + (parseInt(row[quantityCol]) || 0), 0);
+          inventoryValue = totalQty.toLocaleString();
+        }
+      }
+
+      if (hasStatus) {
+        const statusCol = columns.find(c => c.toLowerCase().includes('status'));
+        if (statusCol) {
+          const inStock = data.filter(row => {
+            const status = row[statusCol]?.toLowerCase();
+            return status && status.includes('in stock') && !status.includes('out');
+          }).length;
+          const lowStock = data.filter(row => {
+            const status = row[statusCol]?.toLowerCase();
+            return status && status.includes('low');
+          }).length;
+          const outStock = data.filter(row => {
+            const status = row[statusCol]?.toLowerCase();
+            return status && status.includes('out');
+          }).length;
+          inventoryDetails = [
+            { label: "In Stock", value: inStock.toString() },
+            { label: "Low Stock", value: lowStock.toString() },
+            { label: "Out of Stock", value: outStock.toString() }
+          ];
+        }
+      }
+
+      // Calculate supplier metrics
+      let supplierValue = "0";
+      let supplierDetails = [{ label: "Total Rows", value: data.length.toString() }];
+      
+      if (hasSupplier) {
+        const supplierCol = columns.find(c => c.toLowerCase().includes('supplier') || c.toLowerCase().includes('vendor'));
+        if (supplierCol) {
+          const uniqueSuppliers = new Set(data.map(row => row[supplierCol]).filter(Boolean));
+          supplierValue = uniqueSuppliers.size.toString();
+          supplierDetails = [
+            { label: "Active Suppliers", value: uniqueSuppliers.size.toString() },
+            { label: "Total Orders", value: data.length.toString() }
+          ];
+        }
+      }
+
+      // Calculate logistics metrics
+      let logisticsValue = "0";
+      let logisticsDetails = [{ label: "Total Records", value: data.length.toString() }];
+      
+      if (hasRoute) {
+        const routeCol = columns.find(c => c.toLowerCase().includes('route') || c.toLowerCase().includes('delivery'));
+        if (routeCol) {
+          const uniqueRoutes = new Set(data.map(row => row[routeCol]).filter(Boolean));
+          logisticsValue = uniqueRoutes.size.toString();
+          logisticsDetails = [
+            { label: "Active Routes", value: uniqueRoutes.size.toString() },
+            { label: "Deliveries", value: data.length.toString() }
+          ];
+        }
+      }
+
+      res.json({
+        inventory: {
+          value: inventoryValue,
+          unit: "items",
+          change: "+0%",
+          trend: "neutral",
+          details: inventoryDetails
+        },
+        suppliers: {
+          value: supplierValue,
+          unit: "suppliers",
+          change: "+0%",
+          trend: "neutral",
+          details: supplierDetails
+        },
+        logistics: {
+          value: logisticsValue,
+          unit: "routes",
+          change: "+0%",
+          trend: "neutral",
+          details: logisticsDetails
+        }
+      });
+    } catch (error) {
+      console.error("Dashboard metrics error:", error);
+      res.status(500).json({ error: "Failed to generate dashboard metrics" });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;
