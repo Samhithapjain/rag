@@ -70,7 +70,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(uploads.map(u => ({
         id: u.id,
         filename: u.filename,
-        rowCount: u.data.length,
+        rowCount: u.rowCount,
         uploadedAt: u.uploadedAt,
       })));
     } catch (error) {
@@ -97,18 +97,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let csvData: any[] | undefined;
       if (csvId) {
         const upload = await storage.getCSVUpload(csvId);
-        csvData = upload?.data;
+        csvData = upload?.data as any[];
       } else {
         // Use most recent upload if no specific ID
         const uploads = await storage.getAllCSVUploads();
-        csvData = uploads[0]?.data;
+        csvData = uploads[0]?.data as any[];
       }
 
       // Query OpenAI
       const aiResponse = await querySupplyChainData(query, csvData);
 
-      // Save query and response
-      const savedQuery = await storage.saveQuery(query, aiResponse);
+      // Save query and response  
+      const savedQuery = await storage.saveQuery(query, aiResponse, csvId);
 
       res.json({
         id: savedQuery.id,

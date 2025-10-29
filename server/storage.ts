@@ -1,5 +1,16 @@
-import { type User, type InsertUser, type CSVUpload, type QueryResponse } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { eq, desc } from "drizzle-orm";
+import { db } from "./db";
+import { 
+  type User, 
+  type InsertUser, 
+  type CSVUpload, 
+  type InsertCSVUpload,
+  type QueryHistory,
+  type InsertQueryHistory,
+  users,
+  csvUploads,
+  queryHistory
+} from "@shared/schema";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -12,82 +23,64 @@ export interface IStorage {
   getAllCSVUploads(): Promise<CSVUpload[]>;
   
   // Query methods
-  saveQuery(query: string, response: string): Promise<QueryResponse>;
-  getQuery(id: string): Promise<QueryResponse | undefined>;
-  getAllQueries(): Promise<QueryResponse[]>;
+  saveQuery(query: string, response: string, csvId?: string): Promise<QueryHistory>;
+  getQuery(id: string): Promise<QueryHistory | undefined>;
+  getAllQueries(): Promise<QueryHistory[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private csvUploads: Map<string, CSVUpload>;
-  private queries: Map<string, QueryResponse>;
-
-  constructor() {
-    this.users = new Map();
-    this.csvUploads = new Map();
-    this.queries = new Map();
-  }
-
+export class DbStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+    const result = await db.insert(users).values(insertUser).returning();
+    return result[0];
   }
 
   async saveCSVUpload(filename: string, data: any[]): Promise<CSVUpload> {
-    const id = randomUUID();
-    const upload: CSVUpload = {
-      id,
+    const uploadData: InsertCSVUpload = {
       filename,
-      data,
-      uploadedAt: new Date(),
+      data: data as any,
+      rowCount: data.length,
     };
-    this.csvUploads.set(id, upload);
-    return upload;
+    const result = await db.insert(csvUploads).values(uploadData).returning();
+    return result[0];
   }
 
   async getCSVUpload(id: string): Promise<CSVUpload | undefined> {
-    return this.csvUploads.get(id);
+    const result = await db.select().from(csvUploads).where(eq(csvUploads.id, id)).limit(1);
+    return result[0];
   }
 
   async getAllCSVUploads(): Promise<CSVUpload[]> {
-    return Array.from(this.csvUploads.values()).sort(
-      (a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime()
-    );
+    return await db.select().from(csvUploads).orderBy(desc(csvUploads.uploadedAt));
   }
 
-  async saveQuery(query: string, response: string): Promise<QueryResponse> {
-    const id = randomUUID();
-    const queryResponse: QueryResponse = {
-      id,
+  async saveQuery(query: string, response: string, csvId?: string): Promise<QueryHistory> {
+    const queryData: InsertQueryHistory = {
       query,
       response,
-      timestamp: new Date(),
+      csvId: csvId || null,
     };
-    this.queries.set(id, queryResponse);
-    return queryResponse;
+    const result = await db.insert(queryHistory).values(queryData).returning();
+    return result[0];
   }
 
-  async getQuery(id: string): Promise<QueryResponse | undefined> {
-    return this.queries.get(id);
+  async getQuery(id: string): Promise<QueryHistory | undefined> {
+    const result = await db.select().from(queryHistory).where(eq(queryHistory.id, id)).limit(1);
+    return result[0];
   }
 
-  async getAllQueries(): Promise<QueryResponse[]> {
-    return Array.from(this.queries.values()).sort(
-      (a, b) => b.timestamp.getTime() - a.timestamp.getTime()
-    );
+  async getAllQueries(): Promise<QueryHistory[]> {
+    return await db.select().from(queryHistory).orderBy(desc(queryHistory.timestamp));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DbStorage();

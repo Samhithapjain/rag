@@ -70,6 +70,7 @@ export default function Query() {
     },
     onSuccess: () => {
       form.reset();
+      queryClient.invalidateQueries({ queryKey: ["/api/queries"] });
     },
     onError: () => {
       toast({
@@ -82,6 +83,11 @@ export default function Query() {
 
   const { data: uploads } = useQuery<any[]>({
     queryKey: ["/api/csv-uploads"],
+  });
+
+  const { data: latestQuery } = useQuery<any>({
+    queryKey: ["/api/queries"],
+    select: (data: any[]) => data?.[0], // Get most recent query
   });
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -267,7 +273,7 @@ export default function Query() {
         </div>
 
         {/* AI Response Display */}
-        {queryMutation.data && (
+        {(queryMutation.data || latestQuery) && (
           <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-purple-500/5" data-testid="card-response">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 font-heading">
@@ -280,12 +286,12 @@ export default function Query() {
               <div className="bg-card rounded-lg p-6 shadow-sm">
                 <div className="mb-4 pb-4 border-b">
                   <p className="text-sm font-semibold text-muted-foreground mb-2">Your Question:</p>
-                  <p className="text-foreground" data-testid="text-query-echo">{queryMutation.data.query}</p>
+                  <p className="text-foreground" data-testid="text-query-echo">{queryMutation.data?.query || latestQuery?.query}</p>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-muted-foreground mb-2">Answer:</p>
                   <div className="prose prose-sm max-w-none text-foreground" data-testid="text-response">
-                    {queryMutation.data.response}
+                    {queryMutation.data?.response || latestQuery?.response}
                   </div>
                 </div>
               </div>
@@ -294,7 +300,7 @@ export default function Query() {
         )}
 
         {/* Example Queries */}
-        {!queryMutation.data && (
+        {!queryMutation.data && !latestQuery && (
           <Card data-testid="card-examples">
             <CardHeader>
               <CardTitle className="font-heading">Example Queries</CardTitle>
