@@ -1,0 +1,139 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import multer from "multer";
+import Papa from "papaparse";
+import { storage } from "./storage";
+import { querySupplyChainData } from "./openai";
+import { insertQuerySchema } from "@shared/schema";
+
+const upload = multer({ 
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only CSV files are allowed'));
+    }
+  }
+});
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  // CSV Upload endpoint
+  app.post("/api/upload-csv", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const csvContent = req.file.buffer.toString('utf-8');
+      
+      // Parse CSV using Papa Parse
+      const parseResult = Papa.parse(csvContent, {
+        header: true,
+        skipEmptyLines: true,
+        dynamicTyping: true,
+      });
+
+      if (parseResult.errors.length > 0) {
+        console.error("CSV parsing errors:", parseResult.errors);
+        return res.status(400).json({ 
+          error: "Failed to parse CSV file",
+          details: parseResult.errors 
+        });
+      }
+
+      // Save to storage
+      const upload = await storage.saveCSVUpload(
+        req.file.originalname,
+        parseResult.data
+      );
+
+      res.json({
+        id: upload.id,
+        filename: upload.filename,
+        rowCount: parseResult.data.length,
+        uploadedAt: upload.uploadedAt,
+      });
+    } catch (error) {
+      console.error("Upload error:", error);
+      res.status(500).json({ error: "Failed to upload file" });
+    }
+  });
+
+  // Get all CSV uploads
+  app.get("/api/csv-uploads", async (req, res) => {
+    try {
+      const uploads = await storage.getAllCSVUploads();
+      res.json(uploads.map(u => ({
+        id: u.id,
+        filename: u.filename,
+        rowCount: u.data.length,
+        uploadedAt: u.uploadedAt,
+      })));
+    } catch (error) {
+      console.error("Get uploads error:", error);
+      res.status(500).json({ error: "Failed to retrieve uploads" });
+    }
+  });
+
+  // AI Query endpoint
+  app.post("/api/query", async (req, res) => {
+    try {
+      // Validate request body
+      const validation = insertQuerySchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid query data",
+          details: validation.error.errors 
+        });
+      }
+
+      const { query, csvId } = validation.data;
+
+      // Get CSV data if ID provided
+      let csvData: any[] | undefined;
+      if (csvId) {
+        const upload = await storage.getCSVUpload(csvId);
+        csvData = upload?.data;
+      } else {
+        // Use most recent upload if no specific ID
+        const uploads = await storage.getAllCSVUploads();
+        csvData = uploads[0]?.data;
+      }
+
+      // Query OpenAI
+      const aiResponse = await querySupplyChainData(query, csvData);
+
+      // Save query and response
+      const savedQuery = await storage.saveQuery(query, aiResponse);
+
+      res.json({
+        id: savedQuery.id,
+        query: savedQuery.query,
+        response: savedQuery.response,
+        timestamp: savedQuery.timestamp,
+      });
+    } catch (error) {
+      console.error("Query error:", error);
+      res.status(500).json({ error: "Failed to process query" });
+    }
+  });
+
+  // Get all queries
+  app.get("/api/queries", async (req, res) => {
+    try {
+      const queries = await storage.getAllQueries();
+      res.json(queries);
+    } catch (error) {
+      console.error("Get queries error:", error);
+      res.status(500).json({ error: "Failed to retrieve queries" });
+    }
+  });
+
+  const httpServer = createServer(app);
+
+  return httpServer;
+}
